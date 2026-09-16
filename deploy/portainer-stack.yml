@@ -1,0 +1,29 @@
+# Arrmada — Portainer stack (prebuilt image).
+#
+# Use this when you have pushed an Arrmada image to a registry your LXC can reach
+# (GitHub Container Registry, Docker Hub, or a local registry). See scripts/build-and-push.sh.
+#
+# Portainer → Stacks → Add stack → Web editor → paste this. In "Environment variables" set at least
+# ARRMADA_IMAGE, then Deploy. Your service credentials and login live in the named volume and survive
+# redeploys and image updates.
+services:
+  arrmada:
+    image: ${ARRMADA_IMAGE:-ghcr.io/OWNER/arrmada:latest}
+    container_name: arrmada
+    restart: unless-stopped
+    ports:
+      - "${ARRMADA_PORT:-3000}:3000"
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      # First launch opens a one-time setup screen to create your password — no variable needed.
+      # To pin the password instead (headless), set ARRMADA_PASSWORD (min 8 chars).
+      # ARRMADA_PASSWORD: ${ARRMADA_PASSWORD:-}
+      # To run with no login at all (trusted network only): ARRMADA_ALLOW_NO_AUTH=true
+      # ARRMADA_ALLOW_NO_AUTH: ${ARRMADA_ALLOW_NO_AUTH:-}
+      # Behind a reverse proxy (NPM / Traefik / Caddy / Tailscale)? Uncomment so HTTPS "Secure" cookies work.
+      # TRUST_PROXY: "true"
+    volumes:
+      - arrmada_data:/data
+
+volumes:
+  arrmada_data:

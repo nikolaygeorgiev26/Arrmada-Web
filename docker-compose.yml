@@ -1,0 +1,24 @@
+services:
+  arrmada:
+    build: .
+    # or, after you push an image somewhere:  image: yourname/arrmada:latest
+    container_name: arrmada
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # No password is needed here. On first launch the app opens a one-time setup screen where you create your
+      # password; it's stored (hashed) in the /data volume along with the session secret, so logins and sessions
+      # survive restarts. To pin the password declaratively instead (headless deploys), uncomment ARRMADA_PASSWORD
+      # below — it overrides the stored one. To run with no login at all (trusted, isolated network only), set
+      # ARRMADA_ALLOW_NO_AUTH: "true".
+      # ARRMADA_PASSWORD: ${ARRMADA_PASSWORD:-}
+      # ARRMADA_SECRET: ${ARRMADA_SECRET:-}
+      # Behind a reverse proxy (tailscale serve / NPM / Traefik / Caddy)? Uncomment so HTTPS Secure
+      # cookies and per-client login throttling work. Leave unset when publishing the port directly.
+      # TRUST_PROXY: "true"
+      TZ: Europe/Sofia
+    volumes:
+      - ./data:/data
+    # If your *arr services run in the same compose project, you can reach them by container name
+    # (http://sonarr:8989). Otherwise use the host's LAN IP.

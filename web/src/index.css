@@ -1,0 +1,248 @@
+@import "tailwindcss";
+
+/* "static": service colours are referenced from inline styles (badges, icons), which Tailwind cannot see;
+   without this it drops the unused variables and those badges render colourless. */
+@theme static {
+  --color-bg: #0b1020;
+  /* Glass surfaces: translucent whites over the ambient background (see #root). */
+  --color-surface: rgba(255, 255, 255, 0.06);
+  --color-surface-2: rgba(255, 255, 255, 0.11);
+  --color-border: rgba(255, 255, 255, 0.13);
+  --color-muted: #8b95b5;
+  --color-text: #e8ecf8;
+  --color-accent: #5b8cff;
+  --color-sonarr: #35c5f4;
+  --color-radarr: #ffc230;
+  --color-seerr: #8b5cf6;
+  --color-qbittorrent: #3d8ef0;
+  --color-bazarr: #e0575b;
+  --color-plex: #e5a00d;
+  --color-prowlarr: #f0722b;
+  --color-nzbget: #3fb37f;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* Home-indicator inset under the tab bar. Capped: no iPhone needs more than 34px, and some
+     home-screen web app configurations report an inflated value. */
+  --tabbar-safe: min(var(--safe-bottom), 34px);
+  /* Floating tab island: gap from the bottom edge, its height, and how much room content leaves for it. */
+  --tabbar-offset: max(calc(var(--tabbar-safe) + 4px), 28px);
+  --tabbar-height: 62px;
+  --tabbar-clearance: calc(var(--tabbar-height) + var(--tabbar-offset) + 12px);
+  /* Set by lib/viewport.ts: how far the iOS web view falls short of the screen (0 when correct). Informational;
+     when non-zero the script also zeroes --safe-bottom. */
+  --viewport-fix: 0px;
+}
+
+html {
+  /* Stop iOS Safari from inflating small text (tab labels, badges) on its own. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html, body {
+  height: 100%;
+  color: var(--color-text);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  /* The document itself never scrolls; <main> in App.tsx does. This keeps the tab bar glued to the
+     real bottom of the screen on iOS, whose viewport shifts position:fixed elements depending on
+     whether the page is scrollable. */
+  overflow: hidden;
+}
+
+/* Ambient colour for the glass to refract: three soft blooms over the base navy. Painted on the canvas (html)
+   rather than #root, and the document is made taller by the iOS layout shortfall (see lib/viewport.ts), so the
+   same gradient also fills the strip below the layout viewport instead of that strip showing a flat colour. */
+html {
+  min-height: calc(100% + var(--viewport-fix));
+  background:
+    radial-gradient(70% 45% at 12% -5%, rgba(91, 140, 255, 0.34), transparent 70%),
+    radial-gradient(55% 40% at 95% 12%, rgba(139, 92, 246, 0.26), transparent 70%),
+    radial-gradient(70% 50% at 50% 105%, rgba(53, 197, 244, 0.16), transparent 70%),
+    var(--color-bg);
+  background-repeat: no-repeat;
+}
+
+#root {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Full-screen overlays (sheets, dialogs). */
+@utility overlay-full {
+  position: fixed;
+  inset: 0;
+}
+
+.app-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+}
+
+input, select, textarea, button {
+  font: inherit;
+}
+
+/* Hide scrollbars on horizontal carousels */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+/* Utility classes used across the app */
+@utility card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.03),
+    0 8px 24px -12px rgba(0, 0, 0, 0.6);
+  /* Via Tailwind's utilities: a literal "blur() saturate()" pair gets minified into an invalid token pair. */
+  @apply backdrop-blur-xl backdrop-saturate-150;
+}
+/* Cards that sit on a photographic (blurred poster) background: a touch darker than `card` so text stays legible. */
+@utility glass-card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.05));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 1.25rem;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 10px 30px -14px rgba(0, 0, 0, 0.7);
+  @apply backdrop-blur-xl backdrop-saturate-150;
+}
+/* Square glass buttons inside the service action tile. `--tint` colours the active / danger variants. */
+.glass-btn {
+  --tint: transparent;
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--tint) 28%, rgba(255, 255, 255, 0.12)), color-mix(in srgb, var(--tint) 18%, rgba(255, 255, 255, 0.05)));
+  border: 1px solid color-mix(in srgb, var(--tint) 35%, rgba(255, 255, 255, 0.12));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--tint) 20%, rgba(255, 255, 255, 0.18)),
+    0 6px 16px -10px rgba(0, 0, 0, 0.7);
+  @apply backdrop-blur-xl;
+}
+/* Bars that content scrolls beneath: page headers, the tab bar. */
+@utility glass {
+  background: color-mix(in srgb, var(--color-bg) 55%, transparent);
+  @apply backdrop-blur-xl backdrop-saturate-150;
+}
+/* Sticky page headers (StickyHeader in ui.tsx): transparent at rest, glass once content scrolls beneath.
+   The glass dissolves over its bottom 16px instead of ending in a hard edge; the header carries extra bottom
+   padding and a matching negative margin so that fade zone holds none of its own text. */
+.glass-header {
+  background: transparent;
+  transition: background-color 180ms ease;
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to bottom, black calc(100% - 16px), transparent);
+}
+.glass-header[data-scrolled="true"] {
+  background: color-mix(in srgb, var(--color-bg) 55%, transparent);
+  @apply backdrop-blur-xl backdrop-saturate-150;
+}
+/* Sheets and dialogs: a little more opaque so text stays legible over anything. */
+@utility glass-strong {
+  background: linear-gradient(180deg, rgba(38, 46, 78, 0.82), rgba(22, 28, 50, 0.9));
+  @apply backdrop-blur-2xl backdrop-saturate-150;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 -12px 40px -8px rgba(0, 0, 0, 0.6);
+}
+@utility safe-top {
+  padding-top: var(--safe-top);
+}
+@utility safe-bottom {
+  padding-bottom: var(--safe-bottom);
+}
+.tabbar {
+  padding-bottom: var(--tabbar-offset);
+}
+/* Dim behind the tab island: content darkens toward the bottom edge (no blur), while the ambient background
+   (painted on html) stays visible, so the strip under the island reads as more of the same backdrop. */
+.tab-fade {
+  /* Only the strip below the island: the island itself stays glass over live content. */
+  height: calc(var(--tabbar-offset) + 18px);
+  &.tab-fade-short { height: calc(var(--safe-bottom) + 24px); }
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--color-bg) 70%, transparent));
+}
+/* The floating glass pill that holds the tabs. */
+.tab-island {
+  background: color-mix(in srgb, var(--color-bg) 62%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 38%, rgba(255, 255, 255, 0.18));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.03),
+    0 0 0 4px color-mix(in srgb, var(--color-accent) 8%, transparent),
+    0 14px 36px -12px rgba(0, 0, 0, 0.75);
+  @apply backdrop-blur-2xl backdrop-saturate-150;
+}
+.tab-island-pill {
+  /* A soft capsule rather than a solid one: faint accent-tinted gradient that fades toward the edge, plus a
+     gentle outer glow. No filter: blur() here; on iOS Safari it forces the sibling tabs into their own
+     compositing layers, which then render the island's backdrop blur as visible rectangles. */
+  background: radial-gradient(
+    ellipse 78% 88% at center,
+    color-mix(in srgb, var(--color-accent) 20%, rgba(255, 255, 255, 0.1)) 0%,
+    color-mix(in srgb, var(--color-accent) 13%, rgba(255, 255, 255, 0.06)) 55%,
+    color-mix(in srgb, var(--color-accent) 5%, rgba(255, 255, 255, 0.02)) 85%,
+    transparent 100%
+  );
+  /* Two soft shadows blur the rim outward so the capsule has no crisp edge. */
+  box-shadow:
+    0 0 6px 3px color-mix(in srgb, var(--color-accent) 7%, rgba(255, 255, 255, 0.03)),
+    0 0 16px 6px color-mix(in srgb, var(--color-accent) 4%, transparent);
+  transition: left 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.tab-active {
+  color: color-mix(in srgb, var(--color-accent) 60%, white);
+}
+/* Segmented control: a glass track with a sliding glass thumb (see Segmented in ui.tsx). */
+.segmented {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  @apply backdrop-blur-xl backdrop-saturate-150;
+}
+.segmented-thumb {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.08));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 2px 8px -2px rgba(0, 0, 0, 0.5);
+  transition: left 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@utility press {
+  transition: transform 120ms ease, opacity 120ms ease;
+  &:active { transform: scale(0.97); opacity: 0.85; }
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+/* "backwards", not "both": a finished animation must not leave a transform behind, or it becomes the
+   containing block for the fixed-position sheets and dialogs rendered inside the page. */
+.animate-fade-up { animation: fade-up 220ms ease-out backwards; }
+
+
+@keyframes slide-up {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+.animate-slide-up { animation: slide-up 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Context menu popover (components/menu.tsx): grows out of its top-right anchor. "backwards" so no transform
+   lingers once it has landed. */
+@keyframes menu-pop {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+.menu-pop { transform-origin: top right; animation: menu-pop 180ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }

@@ -1,0 +1,32 @@
+# Arrmada — Portainer stack (build from this Git repo, no registry needed).
+#
+# Use this when deploying via Portainer's "Repository" method: Portainer clones the repo onto your Docker
+# host (the LXC) and builds the image there natively, so architecture (amd64/arm64) always matches. This is
+# the least-setup option and needs no registry account.
+#
+# Portainer → Stacks → Add stack → Repository:
+#   Repository URL:  https://github.com/OWNER/Arrmada-Web
+#   Compose path:    deploy/portainer-git-stack.yml
+# Set any environment variables below in the stack UI, then Deploy. To update later, push to the repo and
+# click "Pull and redeploy" (or enable automatic updates / a webhook).
+services:
+  arrmada:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: arrmada:local
+    container_name: arrmada
+    restart: unless-stopped
+    ports:
+      - "${ARRMADA_PORT:-3000}:3000"
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      # First launch opens a one-time setup screen to create your password — no variable needed.
+      # ARRMADA_PASSWORD: ${ARRMADA_PASSWORD:-}
+      # ARRMADA_ALLOW_NO_AUTH: ${ARRMADA_ALLOW_NO_AUTH:-}
+      # TRUST_PROXY: "true"
+    volumes:
+      - arrmada_data:/data
+
+volumes:
+  arrmada_data:
