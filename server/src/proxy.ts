@@ -75,9 +75,12 @@ async function qbLogin(svc: ServiceConfig): Promise<boolean> {
     body: body.toString(),
     dispatcher: dispatcherFor(svc),
   });
-  const text = await res.text();
   const setCookie = res.headers.get("set-cookie");
-  if (res.ok && text.trim() === "Ok." && setCookie) {
+  await res.text().catch(() => {}); // drain the body
+  // A successful WebUI login is signalled by qBittorrent issuing an SID cookie. Don't gate on the body text:
+  // 5.2+ returns 204 No Content with an empty body, while older builds returned 200 "Ok." A wrong password is
+  // 401/403 with no Set-Cookie, so the cookie is the reliable, version-independent success signal.
+  if (res.ok && setCookie) {
     const sid = setCookie.split(";")[0];
     qbSessions.set(svc.id, sid);
     return true;
