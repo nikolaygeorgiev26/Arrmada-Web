@@ -1,0 +1,2 @@
+- Make a checkbox that asks if you want to automatically start searching when requesting a movie/t show
+- when doing interactive search, add sorting by size,score,indexer name. Make the labels a bit more recognisable and ancored 
