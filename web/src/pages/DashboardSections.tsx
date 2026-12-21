@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowDown, ArrowUp, ArrowDownCircle, Clapperboard, PlayCircle, Inbox, BarChart3, Film, Tv, PlaySquare, HardDrive, Trophy } from "lucide-react";
 import { Section, Card, Spinner, ErrorBox, cx } from "@/components/ui";
 import { useServices } from "@/lib/services";
+import { errorMessage } from "@/lib/api";
 import { speed, bytes, startOfDay, addDays } from "@/lib/format";
 import * as qb from "@/services/qbittorrent/api";
 import * as nzb from "@/services/nzbget/api";
@@ -157,17 +158,25 @@ function NowPlayingSection() {
     enabled: !!jellyfinServer,
     refetchInterval: 8000,
   });
-  const plexList = plexServer ? plexSessions.data ?? [] : [];
-  const jellyfinList = jellyfinServer ? jellyfinSessions.data ?? [] : [];
-  const empty = plexList.length === 0 && jellyfinList.length === 0;
-  const loading = (!!plexServer && plexSessions.isLoading) || (!!jellyfinServer && jellyfinSessions.isLoading);
-  // Like Downloads: one server failing doesn't hide the other's streams; the error shows when nothing else does.
-  const error = (!!plexServer && plexSessions.error) || (!!jellyfinServer && jellyfinSessions.error);
+  // A failed refetch keeps the last data in react-query, so a server that went down would keep showing "Playing".
+  // While a server's query is in error, its rows are dropped and its error shows inline; the other server's stay.
+  const plexList = plexSessions.isError ? [] : plexSessions.data ?? [];
+  const jellyfinList = jellyfinSessions.isError ? [] : jellyfinSessions.data ?? [];
+  const both = !!plexServer && !!jellyfinServer;
+  const errors = [
+    plexSessions.isError && { name: "Plex", error: plexSessions.error },
+    jellyfinSessions.isError && { name: "Jellyfin", error: jellyfinSessions.error },
+  ].filter((e): e is { name: string; error: Error } => !!e);
+  const empty = plexList.length === 0 && jellyfinList.length === 0 && errors.length === 0;
+  const loading = plexSessions.isLoading || jellyfinSessions.isLoading;
   return (
     <Section>
       <Header icon={<PlayCircle />} title="Now Playing" to={plexServer ? "/services/plex/streams" : "/services/jellyfin"} />
       <Card className="px-3 py-1">
-        <Body loading={loading && empty} error={empty ? error : null} empty={empty} emptyText="Nothing playing">
+        <Body loading={loading && empty} error={null} empty={empty} emptyText="Nothing playing">
+          {errors.map((e) => (
+            <ErrorBox key={e.name} error={both ? new Error(`${e.name}: ${errorMessage(e.error)}`) : e.error} compact />
+          ))}
           <div className="-mx-3">
             {plexList.map((s, i) => (
               <div key={`plex-${s.Session?.id ?? s.ratingKey ?? i}`} className="px-3">

@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, Minus, Play, User, Captions, Check, Loader2, ExternalLink, ChevronRight } from "lucide-react";
 import { relative } from "@/lib/format";
 import { useServices } from "@/lib/services";
+import { KINDS } from "@/lib/kinds";
 import { openExternal } from "@/lib/url";
 import * as bazarrApi from "@/services/bazarr/api";
 import * as plexApi from "@/services/plex/api";
@@ -253,8 +254,8 @@ export function WatchProvidersSection({
     <section className="mt-7">
       <SectionHead title="Where to watch" action={region ? <span className="text-xs text-muted">in {region}</span> : undefined} />
       {/* In-app links to the server's item page (Plex is mounted at /services/plex, Jellyfin at /services/jellyfin). */}
-      {onPlex && <OnYourServer name="Plex" hex="#e5a00d" onClick={() => navigate(`/services/plex/item/${onPlex.ratingKey}`)} />}
-      {onJellyfin && <OnYourServer name="Jellyfin" hex="#aa5cc3" onClick={() => navigate(`/services/jellyfin/item/${onJellyfin.Id}`)} />}
+      {onPlex && <OnYourServer kind="plex" onClick={() => navigate(`/services/plex/item/${onPlex.ratingKey}`)} />}
+      {onJellyfin && <OnYourServer kind="jellyfin" onClick={() => navigate(`/services/jellyfin/item/${onJellyfin.Id}`)} />}
       {stream.length > 0 && <ProviderRow label="Stream" items={stream} onOpen={openLink} />}
       {rentBuy.length > 0 && <ProviderRow label="Rent or buy" items={rentBuy} onOpen={openLink} />}
       {link && (
@@ -266,7 +267,8 @@ export function WatchProvidersSection({
   );
 }
 
-function OnYourServer({ name, hex, onClick }: { name: string; hex: string; onClick: () => void }) {
+function OnYourServer({ kind, onClick }: { kind: "plex" | "jellyfin"; onClick: () => void }) {
+  const { name, hex } = KINDS[kind];
   return (
     <button type="button" onClick={onClick} className="mb-3 flex w-full items-center gap-3 rounded-2xl glass-card px-4 py-3 press">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{ background: `color-mix(in srgb, ${hex} 22%, transparent)`, color: hex }}>
@@ -446,6 +448,7 @@ function PlexWatchStats({ serviceId, label, guids, title, year, type }: ServerSt
   const accounts = useQuery({ queryKey: ["plex", serviceId, "accounts"], queryFn: () => plexApi.getAccounts(serviceId), enabled: !!item.data, staleTime: 10 * 60_000 });
 
   if (item.isLoading) return <p className="px-1 text-sm text-muted">Checking Plex…</p>;
+  if (item.isError) return <p className="px-1 text-sm text-muted">Couldn't reach Plex.</p>;
   const it = item.data;
   if (!it) return <p className="px-1 text-sm text-muted">Not in your Plex library yet.</p>;
   const rows = history.data ?? [];
@@ -471,6 +474,7 @@ function JellyfinWatchStats({ serviceId, label, guids, title, year, type }: Serv
   });
 
   if (item.isLoading || (item.data && stats.isLoading)) return <p className="px-1 text-sm text-muted">Checking Jellyfin…</p>;
+  if (item.isError) return <p className="px-1 text-sm text-muted">Couldn't reach Jellyfin.</p>;
   if (!item.data) return <p className="px-1 text-sm text-muted">Not in your Jellyfin library yet.</p>;
   const s = stats.data;
   if (!s) return <p className="px-1 text-sm text-muted">Couldn't load Jellyfin play data.</p>;
