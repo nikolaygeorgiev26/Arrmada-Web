@@ -7,7 +7,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, ThumbsDown, ThumbsUp } from "lucide-react";
 import type { Service } from "@/lib/kinds";
 import { bytes, relative, shortDateTime } from "@/lib/format";
-import { Badge, Button, Confirm, Empty, ErrorBox, Field, List, Row, Select, Sheet, Toggle, cx, useAction } from "@/components/ui";
+import { Badge, Button, Confirm, Empty, ErrorBox, Field, List, Row, Select, Sheet, SortPicker, Toggle, cx, useAction, type SortDir } from "@/components/ui";
+import { ReleaseStats, ScoreChip } from "@/components/ReleaseStats";
 import { historyEvent } from "./components";
 import type { ArrHistoryRecord, ArrManualImportItem, ArrRelease } from "./types";
 import * as radarr from "@/services/radarr/api";
@@ -203,6 +204,40 @@ export function HistorySheet({ open, onClose, title, queryKey, fetch }: { open: 
 
 // ---------------------------------------------------------------- Interactive search
 
+type ReleaseSort = "relevance" | "size" | "score" | "indexer";
+
+const RELEASE_SORTS: Array<{ value: ReleaseSort; label: string }> = [
+  { value: "relevance", label: "Relevance" },
+  { value: "size", label: "Size" },
+  { value: "score", label: "Score" },
+  { value: "indexer", label: "Indexer" },
+];
+
+/** The direction each key starts in when picked: biggest / best first, indexers A→Z. */
+const DEFAULT_DIR: Record<ReleaseSort, SortDir> = { relevance: "desc", size: "desc", score: "desc", indexer: "asc" };
+
+/** Approved first, then by custom format score, then by seeders / recency. */
+function byRelevance(a: ArrRelease, b: ArrRelease): number {
+  return Number(!!b.approved) - Number(!!a.approved) || (b.customFormatScore ?? 0) - (a.customFormatScore ?? 0) || (b.seeders ?? 0) - (a.seeders ?? 0) || (a.ageHours ?? 0) - (b.ageHours ?? 0);
+}
+
+function sortReleases(list: ArrRelease[], sort: ReleaseSort, dir: SortDir): ArrRelease[] {
+  const ranked = [...list].sort(byRelevance);
+  if (sort === "relevance") return ranked;
+  const sign = dir === "asc" ? 1 : -1;
+  // Array.sort is stable, so ties keep their relevance order.
+  return ranked.sort((a, b) => {
+    switch (sort) {
+      case "size":
+        return sign * ((a.size ?? 0) - (b.size ?? 0));
+      case "score":
+        return sign * ((a.customFormatScore ?? 0) - (b.customFormatScore ?? 0));
+      case "indexer":
+        return sign * (a.indexer ?? "").localeCompare(b.indexer ?? "", undefined, { sensitivity: "base" });
+    }
+  });
+}
+
 export function InteractiveSearchSheet({
   open,
   onClose,
@@ -226,11 +261,9 @@ export function InteractiveSearchSheet({
   const run = useAction();
   const [pick, setPick] = useState<ArrRelease | null>(null);
   const q = useQuery({ queryKey: [...queryKey, "releases"], queryFn: fetch, enabled: open, staleTime: 5 * 60_000, retry: 0 });
-  const releases = useMemo(() => {
-    const list = [...(q.data ?? [])];
-    // Approved first, then by custom format score, then by seeders / recency.
-    return list.sort((a, b) => Number(!!b.approved) - Number(!!a.approved) || (b.customFormatScore ?? 0) - (a.customFormatScore ?? 0) || (b.seeders ?? 0) - (a.seeders ?? 0) || (a.ageHours ?? 0) - (b.ageHours ?? 0));
-  }, [q.data]);
+  const [sort, setSort] = useState<ReleaseSort>("relevance");
+  const [dir, setDir] = useState<SortDir>("desc");
+  const releases = useMemo(() => sortReleases(q.data ?? [], sort, dir), [q.data, sort, dir]);
 
   return (
     <>
@@ -244,22 +277,32 @@ export function InteractiveSearchSheet({
           <Empty title="No releases found" description="No indexer returned anything for this title." />
         ) : (
           <div className="mb-2 flex flex-col gap-2">
-            <div className="text-xs text-muted">{releases.length} releases · tap one to grab it</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-xs text-muted">{releases.length} releases · tap to grab</span>
+              <SortPicker
+                value={sort}
+                onChange={(v) => {
+                  setSort(v);
+                  setDir(DEFAULT_DIR[v]);
+                }}
+                dir={dir}
+                onDirChange={setDir}
+                options={RELEASE_SORTS}
+                fixed={["relevance"]}
+              />
+            </div>
             {releases.map((r) => (
               <button key={r.guid} type="button" onClick={() => setPick(r)} className={cx("card w-full px-3 py-2.5 text-left press", r.rejected && "opacity-75")}>
                 <div className="flex items-start gap-2">
                   <span className={cx("mt-0.5 shrink-0 [&>svg]:size-4", r.rejected ? "text-amber-400" : "text-green-400")}>{r.rejected ? <ThumbsDown /> : <ThumbsUp />}</span>
                   <div className="min-w-0 flex-1 break-words text-[13px] font-medium leading-snug">{r.title}</div>
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
-                  {r.quality?.quality?.name && <Badge color={color}>{r.quality.quality.name}</Badge>}
-                  {r.size ? <span>{bytes(r.size)}</span> : null}
-                  {r.protocol === "torrent" ? <span>{r.seeders ?? 0} seeders</span> : <span>Usenet</span>}
-                  {r.indexer && <span>{r.indexer}</span>}
-                  {typeof r.age === "number" && <span>{r.age}d</span>}
-                  {typeof r.customFormatScore === "number" && r.customFormatScore !== 0 && <span>CF {r.customFormatScore}</span>}
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate">{r.quality?.quality?.name ? <Badge color={color}>{r.quality.quality.name}</Badge> : <Badge>Unknown quality</Badge>}</span>
+                  <ScoreChip score={r.customFormatScore ?? 0} />
                 </div>
-                {r.rejected && r.rejections && r.rejections.length > 0 && <div className="mt-1 text-[11px] text-amber-300/90">{r.rejections.join(" · ")}</div>}
+                <ReleaseStats release={r} className="mt-1.5" />
+                {r.rejected && r.rejections && r.rejections.length > 0 && <div className="mt-1.5 text-[11px] text-amber-300/90">{r.rejections.join(" · ")}</div>}
               </button>
             ))}
           </div>
