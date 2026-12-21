@@ -171,10 +171,3 @@ export function eventLabel(type?: string): { label: string; color: string } {
   if (!type) return { label: "—", color: "muted" };
   return EVENT_LABELS[type] ?? { label: type, color: "muted" };
 }
-
-export function releaseAge(r: ProwlarrRelease): string {
-  if (typeof r.ageMinutes === "number" && r.ageMinutes < 60) return `${Math.max(0, Math.round(r.ageMinutes))}m`;
-  if (typeof r.ageHours === "number" && r.ageHours < 48) return `${Math.max(0, Math.round(r.ageHours))}h`;
-  if (typeof r.age === "number") return `${Math.max(0, Math.round(r.age))}d`;
-  return "—";
-}

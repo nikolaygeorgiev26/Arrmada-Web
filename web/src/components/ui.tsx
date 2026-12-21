@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState, createContext, useContext, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Loader2, X, ChevronRight, ChevronDown, ImageOff } from "lucide-react";
+import { AlertTriangle, Loader2, X, ChevronRight, ChevronDown, ImageOff, ArrowDownUp, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 
 // ---------------------------------------------------------------- Layout helpers
@@ -168,6 +168,46 @@ export function PillSelect({ icon, value, onChange, options }: { icon: ReactNode
         ))}
       </select>
     </label>
+  );
+}
+
+export type SortDir = "asc" | "desc";
+
+/**
+ * Compact sort control for lists: a pill select for the sort key plus a pill that flips the direction.
+ * Keys listed in `fixed` have a single natural order (e.g. "Relevance"), so the direction pill is hidden for them.
+ */
+export function SortPicker<T extends string>({
+  value,
+  onChange,
+  dir,
+  onDirChange,
+  options,
+  fixed = [],
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  dir: SortDir;
+  onDirChange: (d: SortDir) => void;
+  options: Array<{ value: T; label: string }>;
+  fixed?: T[];
+}) {
+  const asc = dir === "asc";
+  return (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <PillSelect icon={<ArrowDownUp className="size-3.5" />} value={value} onChange={(v) => onChange(v as T)} options={options} />
+      {!fixed.includes(value) && (
+        <button
+          type="button"
+          onClick={() => onDirChange(asc ? "desc" : "asc")}
+          aria-label={asc ? "Ascending, tap for descending" : "Descending, tap for ascending"}
+          className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-surface-2 px-2.5 text-xs font-medium text-text/90 press"
+        >
+          {asc ? <ArrowUpNarrowWide className="size-3.5 text-muted" /> : <ArrowDownWideNarrow className="size-3.5 text-muted" />}
+          {asc ? "Asc" : "Desc"}
+        </button>
+      )}
+    </div>
   );
 }
 

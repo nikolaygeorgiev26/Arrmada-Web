@@ -2,32 +2,39 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, SlidersHorizontal, Download, ExternalLink, Copy, Magnet } from "lucide-react";
 import type { Service } from "@/lib/kinds";
-import { bytes, shortDateTime } from "@/lib/format";
-import { Badge, Button, Chips, DetailRow, Empty, ErrorBox, IconButton, List, Loading, Row, SearchInput, Select, Sheet, Toggle, cx, useAction, useToast } from "@/components/ui";
+import { bytes, releaseAge, shortDateTime } from "@/lib/format";
+import { Badge, Button, Chips, DetailRow, Empty, ErrorBox, IconButton, List, Loading, Row, SearchInput, Sheet, SortPicker, Toggle, useAction, useToast, type SortDir } from "@/components/ui";
+import { ReleaseStats } from "@/components/ReleaseStats";
 import { safeHref } from "@/lib/url";
 import * as api from "./api";
-import { CATEGORY_PRESETS, releaseAge, type ProwlarrRelease } from "./types";
+import { CATEGORY_PRESETS, type ProwlarrRelease } from "./types";
 
-type Sort = "seeders" | "size" | "age" | "title";
+type Sort = "seeders" | "size" | "age" | "indexer" | "title";
+
+const SORTS: Array<{ value: Sort; label: string }> = [
+  { value: "seeders", label: "Seeders" },
+  { value: "size", label: "Size" },
+  { value: "age", label: "Age" },
+  { value: "indexer", label: "Indexer" },
+  { value: "title", label: "Title" },
+];
+
+/** The direction each key starts in when picked: most seeders / biggest / newest first, names A→Z. */
+const DEFAULT_DIR: Record<Sort, SortDir> = { seeders: "desc", size: "desc", age: "asc", indexer: "asc", title: "asc" };
+
+const ageMinutes = (r: ProwlarrRelease) => r.ageMinutes ?? (r.age ?? 0) * 1440;
 
 export function ProwlarrReleaseRow({ release, onClick }: { release: ProwlarrRelease; onClick?: () => void }) {
   const cat = release.categories?.[0]?.name;
   return (
     <Row onClick={onClick} chevron={!!onClick}>
       <div className="text-sm font-medium leading-5 line-clamp-2 break-words">{release.title}</div>
-      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-        <span className="font-medium text-text/80">{release.indexer}</span>
-        <span>{bytes(release.size)}</span>
-        <span>{releaseAge(release)}</span>
-        {release.protocol === "usenet" ? (
-          <Badge color="nzbget">usenet</Badge>
-        ) : (
-          <span className={cx((release.seeders ?? 0) > 0 ? "text-green-400" : "text-red-400")}>
-            ↑{release.seeders ?? 0} ↓{release.leechers ?? 0}
-          </span>
-        )}
-        {cat && <Badge>{cat}</Badge>}
-      </div>
+      {cat && (
+        <div className="mt-1">
+          <Badge color="prowlarr">{cat}</Badge>
+        </div>
+      )}
+      <ReleaseStats release={release} className="mt-1" />
     </Row>
   );
 }
@@ -37,6 +44,7 @@ export function ProwlarrSearchTab({ service }: { service: Service }) {
   const [query, setQuery] = useState("");
   const [preset, setPreset] = useState("all");
   const [sort, setSort] = useState<Sort>("seeders");
+  const [dir, setDir] = useState<SortDir>("desc");
   const [selectedIndexers, setSelectedIndexers] = useState<number[] | null>(null); // null = all
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selected, setSelected] = useState<ProwlarrRelease | null>(null);
@@ -53,18 +61,22 @@ export function ProwlarrSearchTab({ service }: { service: Service }) {
   });
 
   const sorted = useMemo(() => {
-    const list = (results.data ?? []).slice();
-    switch (sort) {
-      case "seeders":
-        return list.sort((a, b) => (b.seeders ?? -1) - (a.seeders ?? -1));
-      case "size":
-        return list.sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
-      case "age":
-        return list.sort((a, b) => (a.ageMinutes ?? (a.age ?? 0) * 1440) - (b.ageMinutes ?? (b.age ?? 0) * 1440));
-      case "title":
-        return list.sort((a, b) => a.title.localeCompare(b.title));
-    }
-  }, [results.data, sort]);
+    const sign = dir === "asc" ? 1 : -1;
+    return (results.data ?? []).slice().sort((a, b) => {
+      switch (sort) {
+        case "seeders":
+          return sign * ((a.seeders ?? -1) - (b.seeders ?? -1));
+        case "size":
+          return sign * ((a.size ?? 0) - (b.size ?? 0));
+        case "age":
+          return sign * (ageMinutes(a) - ageMinutes(b));
+        case "indexer":
+          return sign * (a.indexer ?? "").localeCompare(b.indexer ?? "", undefined, { sensitivity: "base" });
+        case "title":
+          return sign * a.title.localeCompare(b.title);
+      }
+    });
+  }, [results.data, sort, dir]);
 
   const indexerLabel = selectedIndexers === null ? "All indexers" : `${selectedIndexers.length} indexer${selectedIndexers.length === 1 ? "" : "s"}`;
 
@@ -80,16 +92,20 @@ export function ProwlarrSearchTab({ service }: { service: Service }) {
       </div>
       <Chips value={preset} onChange={setPreset} options={CATEGORY_PRESETS.map((p) => ({ value: p.value, label: p.label }))} />
       <div className="flex items-center justify-between gap-2 text-xs text-muted">
-        <span>
+        <span className="min-w-0 truncate">
           {indexerLabel}
           {results.data ? ` · ${results.data.length} results` : ""}
         </span>
-        <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="!h-8 !w-auto text-xs px-2">
-          <option value="seeders">Seeders</option>
-          <option value="size">Size</option>
-          <option value="age">Age</option>
-          <option value="title">Title</option>
-        </Select>
+        <SortPicker
+          value={sort}
+          onChange={(v) => {
+            setSort(v);
+            setDir(DEFAULT_DIR[v]);
+          }}
+          dir={dir}
+          onDirChange={setDir}
+          options={SORTS}
+        />
       </div>
 
       {!query ? (

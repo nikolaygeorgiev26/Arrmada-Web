@@ -151,6 +151,7 @@ export interface ArrRelease {
   size?: number;
   age?: number;
   ageHours?: number;
+  ageMinutes?: number;
   seeders?: number | null;
   leechers?: number | null;
   protocol?: string;

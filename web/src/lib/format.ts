@@ -158,3 +158,11 @@ export function releaseName(raw?: string | null): string {
       .trim()
   );
 }
+
+/** Compact age of an indexer release ("45m", "12h", "30d") from the *arr / Prowlarr age fields. */
+export function releaseAge(r: { age?: number; ageHours?: number; ageMinutes?: number }): string {
+  if (typeof r.ageMinutes === "number" && r.ageMinutes < 60) return `${Math.max(0, Math.round(r.ageMinutes))}m`;
+  if (typeof r.ageHours === "number" && r.ageHours < 48) return `${Math.max(0, Math.round(r.ageHours))}h`;
+  if (typeof r.age === "number") return `${Math.max(0, Math.round(r.age))}d`;
+  return "—";
+}
