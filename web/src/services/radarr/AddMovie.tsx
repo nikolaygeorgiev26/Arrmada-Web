@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import type { Service } from "@/lib/kinds";
 import { Badge, Button, Empty, ErrorBox, Field, List, Loading, Poster, Row, SearchInput, Select, Sheet, Toggle, useAction, useDebounced } from "@/components/ui";
+import { useStoredBoolean } from "@/lib/prefs";
 import * as api from "./api";
 import type { RadarrAvailability, RadarrMovie } from "./types";
 
@@ -85,7 +86,7 @@ function AddForm({ service, movie, alreadyAdded, onDone }: { service: Service; m
   const [rootPath, setRootPath] = useState<string | undefined>();
   const [monitored, setMonitored] = useState(true);
   const [availability, setAvailability] = useState<RadarrAvailability>("released");
-  const [search, setSearch] = useState(true);
+  const [search, setSearch] = useStoredBoolean("arrmada:search-on-add:radarr", true);
   const [busy, setBusy] = useState(false);
 
   const effectiveProfile = profileId ?? profiles.data?.[0]?.id;
@@ -161,7 +162,7 @@ function AddForm({ service, movie, alreadyAdded, onDone }: { service: Service; m
       <div className="card px-3">
         <Toggle checked={monitored} onChange={setMonitored} label="Monitored" />
         <div className="border-t border-border" />
-        <Toggle checked={search} onChange={setSearch} label="Search on add" description="Starts a search right after adding" />
+        <Toggle checked={search} onChange={setSearch} label="Start searching right away" description="Radarr searches your indexers as soon as the movie is added. Remembered for next time." />
       </div>
       <Button variant="primary" size="lg" color="radarr" onClick={submit} loading={busy} disabled={alreadyAdded || !effectiveProfile || !effectiveRoot}>
         Add movie
