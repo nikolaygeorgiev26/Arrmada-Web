@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import type { Service } from "@/lib/kinds";
 import { Badge, Button, Empty, ErrorBox, Field, List, Loading, Poster, Row, SearchInput, Select, Sheet, Toggle, useAction, useDebounced } from "@/components/ui";
+import { useStoredBoolean } from "@/lib/prefs";
 import * as api from "./api";
 import type { SonarrMonitorOption, SonarrSeries } from "./types";
 
@@ -86,7 +87,7 @@ function AddForm({ service, series, alreadyAdded, onDone }: { service: Service; 
   const [monitored, setMonitored] = useState(true);
   const [monitor, setMonitor] = useState<SonarrMonitorOption>("all");
   const [seasonFolder, setSeasonFolder] = useState(true);
-  const [search, setSearch] = useState(true);
+  const [search, setSearch] = useStoredBoolean("arrmada:search-on-add:sonarr", true);
   const [busy, setBusy] = useState(false);
 
   const effectiveProfile = profileId ?? profiles.data?.[0]?.id;
@@ -171,7 +172,7 @@ function AddForm({ service, series, alreadyAdded, onDone }: { service: Service; 
         <div className="border-t border-border" />
         <Toggle checked={seasonFolder} onChange={setSeasonFolder} label="Use season folders" />
         <div className="border-t border-border" />
-        <Toggle checked={search} onChange={setSearch} label="Search for missing episodes" description="Starts a search right after adding" />
+        <Toggle checked={search} onChange={setSearch} label="Start searching right away" description="Sonarr searches for missing monitored episodes as soon as the series is added. Remembered for next time." />
       </div>
       <Button variant="primary" size="lg" color="sonarr" onClick={submit} loading={busy} disabled={alreadyAdded || !effectiveProfile || !effectiveRoot}>
         Add series
