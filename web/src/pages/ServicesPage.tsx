@@ -8,6 +8,7 @@ import { checkHealth } from "@/services/registry";
 import { errorMessage } from "@/lib/api";
 import { Instance } from "./LibraryPage";
 import PlexView from "@/services/plex/PlexView";
+import JellyfinView from "@/services/jellyfin/JellyfinView";
 import BazarrView from "@/services/bazarr/BazarrView";
 import ProwlarrView from "@/services/prowlarr/ProwlarrView";
 
@@ -19,6 +20,7 @@ const TAB_FOR: Record<ServiceKind, string> = {
   qbittorrent: "/downloads/torrents",
   nzbget: "/downloads/usenet",
   plex: "/services/plex",
+  jellyfin: "/services/jellyfin",
   bazarr: "/services/bazarr",
   prowlarr: "/services/prowlarr",
 };
@@ -28,6 +30,7 @@ export default function ServicesPage() {
     <Routes>
       <Route index element={<ServicesIndex />} />
       <Route path="plex/*" element={<Instance kind="plex" render={(s) => <PlexView service={s} basePath="/services/plex" />} />} />
+      <Route path="jellyfin/*" element={<Instance kind="jellyfin" render={(s) => <JellyfinView service={s} basePath="/services/jellyfin" />} />} />
       <Route path="bazarr/*" element={<Instance kind="bazarr" render={(s) => <BazarrView service={s} basePath="/services/bazarr" />} />} />
       <Route path="prowlarr/*" element={<Instance kind="prowlarr" render={(s) => <ProwlarrView service={s} basePath="/services/prowlarr" />} />} />
     </Routes>

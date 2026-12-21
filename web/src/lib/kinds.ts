@@ -8,6 +8,7 @@ import {
   Play,
   SearchCheck,
   Inbox,
+  MonitorPlay,
 } from "lucide-react";
 
 export const SERVICE_KINDS = [
@@ -19,6 +20,7 @@ export const SERVICE_KINDS = [
   "plex",
   "prowlarr",
   "nzbget",
+  "jellyfin",
 ] as const;
 export type ServiceKind = (typeof SERVICE_KINDS)[number];
 
@@ -125,6 +127,17 @@ export const KINDS: Record<ServiceKind, KindMeta> = {
     auth: "credentials",
     apiKeyLabel: "",
     hint: "ControlUsername / ControlPassword (defaults: nzbget / tegbzn6789)",
+  },
+  jellyfin: {
+    name: "Jellyfin",
+    subtitle: "Media server",
+    icon: MonitorPlay,
+    color: "jellyfin",
+    hex: "#aa5cc3",
+    port: 8096,
+    auth: "apiKey",
+    apiKeyLabel: "API key",
+    hint: "Jellyfin Dashboard → API Keys → + (create a key named Arrmada)",
   },
 };
 
