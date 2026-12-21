@@ -1,7 +1,7 @@
 /**
  * Building blocks for the immersive media detail pages (Seerr, Radarr, Sonarr): blurred-poster ambient,
  * floating header buttons, centered hero, status pill, ratings row, collapsible glass cards, fact grid,
- * people strip, trailer, and the Bazarr / Plex powered Subtitles and Watch Statistics cards.
+ * people strip, trailer, and the Bazarr / Plex / Jellyfin powered Subtitles and Watch Statistics cards.
  */
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
@@ -12,6 +12,7 @@ import { useServices } from "@/lib/services";
 import { openExternal } from "@/lib/url";
 import * as bazarrApi from "@/services/bazarr/api";
 import * as plexApi from "@/services/plex/api";
+import * as jellyfinApi from "@/services/jellyfin/api";
 import type { BazarrMovie } from "@/services/bazarr/types";
 import { Poster, cx } from "./ui";
 
@@ -199,53 +200,61 @@ export interface WatchProviderItem {
   logo?: string;
 }
 
+/** A title to look up in the user's own media servers, by external ids ("tmdb://1", "imdb://tt2", "tvdb://3"). */
+export interface LibraryLookup {
+  guids: string[];
+  title: string;
+  year?: string | number;
+  type: "movie" | "show";
+}
+
 /**
  * "Where to watch" — streaming/rent/buy providers for the viewer's region (TMDB via Seerr), plus a highlighted
- * entry when the title is already on the user's own Plex (matched directly against the Plex library by guid, so
- * it works even when Seerr hasn't synced a Plex URL). Renders nothing when there's nowhere to watch it.
+ * entry when the title is already on the user's own Plex or Jellyfin (matched directly against the server's
+ * library by external id, so it works even when Seerr hasn't synced a media server URL). Renders nothing when
+ * there's nowhere to watch it.
  */
 export function WatchProvidersSection({
   region,
   stream,
   rentBuy,
   link,
-  plex,
+  library,
 }: {
   region?: string;
   stream: WatchProviderItem[];
   rentBuy: WatchProviderItem[];
   link?: string;
-  plex?: { guids: string[]; title: string; year?: string | number; type: "movie" | "show" };
+  library?: LibraryLookup;
 }) {
   const services = useServices();
   const navigate = useNavigate();
   const plexSvc = services.first("plex");
+  const jellyfinSvc = services.first("jellyfin");
+  const hasIds = (library?.guids.length ?? 0) > 0;
   const plexHit = useQuery({
-    queryKey: ["plex", plexSvc?.id, "find", plex?.guids, plex?.title],
-    queryFn: () => plexApi.findByGuids(plexSvc!.id, plex!.guids, plex!.title, plex!.year, plex!.type),
-    enabled: !!plexSvc && !!plex && (plex?.guids.length ?? 0) > 0,
+    queryKey: ["plex", plexSvc?.id, "find", library?.guids, library?.title],
+    queryFn: () => plexApi.findByGuids(plexSvc!.id, library!.guids, library!.title, library!.year, library!.type),
+    enabled: !!plexSvc && hasIds,
+    staleTime: 5 * 60_000,
+  });
+  const jellyfinHit = useQuery({
+    queryKey: ["jellyfin", jellyfinSvc?.id, "find", library?.guids, library?.title],
+    queryFn: () => jellyfinApi.findByGuids(jellyfinSvc!.id, library!.guids, library!.title, library!.year, library!.type),
+    enabled: !!jellyfinSvc && hasIds,
     staleTime: 5 * 60_000,
   });
   const onPlex = plexHit.data;
+  const onJellyfin = jellyfinHit.data;
 
-  if (!onPlex && stream.length === 0 && rentBuy.length === 0) return null;
+  if (!onPlex && !onJellyfin && stream.length === 0 && rentBuy.length === 0) return null;
   const openLink = () => link && openExternal(link);
   return (
     <section className="mt-7">
       <SectionHead title="Where to watch" action={region ? <span className="text-xs text-muted">in {region}</span> : undefined} />
-      {onPlex && (
-        // In-app link to the Plex item page (Plex is mounted at /services/plex).
-        <button type="button" onClick={() => navigate(`/services/plex/item/${onPlex.ratingKey}`)} className="mb-3 flex w-full items-center gap-3 rounded-2xl glass-card px-4 py-3 press">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{ background: "color-mix(in srgb, #e5a00d 22%, transparent)", color: "#e5a00d" }}>
-            <Play className="size-5 fill-current" />
-          </span>
-          <span className="min-w-0 flex-1 text-left">
-            <span className="block font-semibold">On your Plex</span>
-            <span className="block text-xs text-muted">Available to stream now</span>
-          </span>
-          <ChevronRight className="size-4 shrink-0 text-muted" />
-        </button>
-      )}
+      {/* In-app links to the server's item page (Plex is mounted at /services/plex, Jellyfin at /services/jellyfin). */}
+      {onPlex && <OnYourServer name="Plex" hex="#e5a00d" onClick={() => navigate(`/services/plex/item/${onPlex.ratingKey}`)} />}
+      {onJellyfin && <OnYourServer name="Jellyfin" hex="#aa5cc3" onClick={() => navigate(`/services/jellyfin/item/${onJellyfin.Id}`)} />}
       {stream.length > 0 && <ProviderRow label="Stream" items={stream} onOpen={openLink} />}
       {rentBuy.length > 0 && <ProviderRow label="Rent or buy" items={rentBuy} onOpen={openLink} />}
       {link && (
@@ -254,6 +263,21 @@ export function WatchProvidersSection({
         </button>
       )}
     </section>
+  );
+}
+
+function OnYourServer({ name, hex, onClick }: { name: string; hex: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="mb-3 flex w-full items-center gap-3 rounded-2xl glass-card px-4 py-3 press">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{ background: `color-mix(in srgb, ${hex} 22%, transparent)`, color: hex }}>
+        <Play className="size-5 fill-current" />
+      </span>
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block font-semibold">On your {name}</span>
+        <span className="block text-xs text-muted">Available to stream now</span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-muted" />
+    </button>
   );
 }
 
@@ -373,72 +397,117 @@ export function SubtitlesSection({ lookup, series }: { lookup?: SubtitleLookup; 
   );
 }
 
-// ---------------------------------------------------------------- Watch statistics (Plex)
+// ---------------------------------------------------------------- Watch statistics (Plex / Jellyfin)
 
-/** Plays, viewers and last-watched from Plex history. Renders nothing when Plex is not configured. */
-export function WatchStatsSection({ guids, title, year, type }: { guids: string[]; title: string; year?: string | number; type: "movie" | "show" }) {
+/**
+ * Plays, viewers and last-watched from the user's media servers: Plex history and/or Jellyfin per-user play data.
+ * Renders nothing when neither is configured; with both, each gets its own labelled card.
+ */
+export function WatchStatsSection(props: LibraryLookup) {
   const services = useServices();
   const plex = services.first("plex");
-  const item = useQuery({
-    queryKey: ["plex", plex?.id, "find", guids, title],
-    queryFn: () => plexApi.findByGuids(plex!.id, guids, title, year, type),
-    enabled: !!plex && guids.length > 0,
-    staleTime: 5 * 60_000,
-  });
-  const history = useQuery({
-    queryKey: ["plex", plex?.id, "history", item.data?.ratingKey],
-    queryFn: () => plexApi.getWatchHistory(plex!.id, item.data!.ratingKey),
-    enabled: !!plex && !!item.data,
-    staleTime: 60_000,
-  });
-  const accounts = useQuery({ queryKey: ["plex", plex?.id, "accounts"], queryFn: () => plexApi.getAccounts(plex!.id), enabled: !!plex && !!item.data, staleTime: 10 * 60_000 });
+  const jellyfin = services.first("jellyfin");
+  if (!plex && !jellyfin) return null;
+  const both = !!plex && !!jellyfin;
+  return (
+    <StatsFrame>
+      <div className="flex flex-col gap-3">
+        {plex && <PlexWatchStats serviceId={plex.id} label={both ? "Plex" : undefined} {...props} />}
+        {jellyfin && <JellyfinWatchStats serviceId={jellyfin.id} label={both ? "Jellyfin" : undefined} {...props} />}
+      </div>
+    </StatsFrame>
+  );
+}
 
-  if (!plex) return null;
-  const it = item.data;
-  const rows = history.data ?? [];
-  const plays = Math.max(rows.length, it?.viewCount ?? 0);
-  const last = rows[0]?.viewedAt ?? it?.lastViewedAt;
-  const names = [...new Set(rows.map((r) => accounts.data?.find((a) => a.id === r.accountID)?.name).filter((n): n is string => !!n))];
-  const inProgress = it?.viewOffset && it.duration ? it.viewOffset / it.duration : 0;
-
+function StatsFrame({ children }: { children: ReactNode }) {
   return (
     <section className="mt-7">
       <SectionHead title="Watch Statistics" />
-      {item.isLoading ? (
-        <p className="px-1 text-sm text-muted">Checking Plex…</p>
-      ) : !it ? (
-        <p className="px-1 text-sm text-muted">Not in your Plex library yet.</p>
-      ) : (
-        <div className="glass-card px-4 py-3.5">
-          <div className="grid grid-cols-3 text-center">
-            <div>
-              <div className="text-xl font-bold tabular-nums">{plays}</div>
-              <div className="mt-0.5 text-xs text-muted">{plays === 1 ? "Play" : "Plays"}</div>
-            </div>
-            <div>
-              <div className="text-xl font-bold tabular-nums">{names.length || (plays > 0 ? 1 : 0)}</div>
-              <div className="mt-0.5 text-xs text-muted">{names.length === 1 ? "Viewer" : "Viewers"}</div>
-            </div>
-            <div>
-              <div className="text-xl font-bold">{last ? relative(last * 1000) : "—"}</div>
-              <div className="mt-0.5 text-xs text-muted">Last watched</div>
-            </div>
+      {children}
+    </section>
+  );
+}
+
+type ServerStatsProps = LibraryLookup & { serviceId: string; label?: string };
+
+function PlexWatchStats({ serviceId, label, guids, title, year, type }: ServerStatsProps) {
+  const item = useQuery({
+    queryKey: ["plex", serviceId, "find", guids, title],
+    queryFn: () => plexApi.findByGuids(serviceId, guids, title, year, type),
+    enabled: guids.length > 0,
+    staleTime: 5 * 60_000,
+  });
+  const history = useQuery({
+    queryKey: ["plex", serviceId, "history", item.data?.ratingKey],
+    queryFn: () => plexApi.getWatchHistory(serviceId, item.data!.ratingKey),
+    enabled: !!item.data,
+    staleTime: 60_000,
+  });
+  const accounts = useQuery({ queryKey: ["plex", serviceId, "accounts"], queryFn: () => plexApi.getAccounts(serviceId), enabled: !!item.data, staleTime: 10 * 60_000 });
+
+  if (item.isLoading) return <p className="px-1 text-sm text-muted">Checking Plex…</p>;
+  const it = item.data;
+  if (!it) return <p className="px-1 text-sm text-muted">Not in your Plex library yet.</p>;
+  const rows = history.data ?? [];
+  const plays = Math.max(rows.length, it.viewCount ?? 0);
+  const last = rows[0]?.viewedAt ?? it.lastViewedAt;
+  const names = [...new Set(rows.map((r) => accounts.data?.find((a) => a.id === r.accountID)?.name).filter((n): n is string => !!n))];
+  const inProgress = it.viewOffset && it.duration ? it.viewOffset / it.duration : 0;
+  return <StatsCard label={label} plays={plays} viewers={names.length || (plays > 0 ? 1 : 0)} names={names} last={last ? last * 1000 : undefined} inProgress={inProgress} color="plex" />;
+}
+
+function JellyfinWatchStats({ serviceId, label, guids, title, year, type }: ServerStatsProps) {
+  const item = useQuery({
+    queryKey: ["jellyfin", serviceId, "find", guids, title],
+    queryFn: () => jellyfinApi.findByGuids(serviceId, guids, title, year, type),
+    enabled: guids.length > 0,
+    staleTime: 5 * 60_000,
+  });
+  const stats = useQuery({
+    queryKey: ["jellyfin", serviceId, "watchstats", item.data?.Id],
+    queryFn: () => jellyfinApi.getWatchStats(serviceId, item.data!),
+    enabled: !!item.data,
+    staleTime: 60_000,
+  });
+
+  if (item.isLoading || (item.data && stats.isLoading)) return <p className="px-1 text-sm text-muted">Checking Jellyfin…</p>;
+  if (!item.data) return <p className="px-1 text-sm text-muted">Not in your Jellyfin library yet.</p>;
+  const s = stats.data;
+  if (!s) return <p className="px-1 text-sm text-muted">Couldn't load Jellyfin play data.</p>;
+  return <StatsCard label={label} plays={s.plays} viewers={s.viewers.length} names={s.viewers} last={s.lastPlayed} inProgress={s.inProgress} color="jellyfin" />;
+}
+
+function StatsCard({ label, plays, viewers, names, last, inProgress, color }: { label?: string; plays: number; viewers: number; names: string[]; last?: string | number; inProgress: number; color: string }) {
+  return (
+    <div className="glass-card px-4 py-3.5">
+      {label && <div className="mb-2 text-xs font-medium text-muted">{label}</div>}
+      <div className="grid grid-cols-3 text-center">
+        <div>
+          <div className="text-xl font-bold tabular-nums">{plays}</div>
+          <div className="mt-0.5 text-xs text-muted">{plays === 1 ? "Play" : "Plays"}</div>
+        </div>
+        <div>
+          <div className="text-xl font-bold tabular-nums">{viewers}</div>
+          <div className="mt-0.5 text-xs text-muted">{viewers === 1 ? "Viewer" : "Viewers"}</div>
+        </div>
+        <div>
+          <div className="text-xl font-bold">{last ? relative(last) : "—"}</div>
+          <div className="mt-0.5 text-xs text-muted">Last watched</div>
+        </div>
+      </div>
+      {inProgress > 0 && inProgress < 1 && (
+        <div className="mt-3">
+          <div className="flex justify-between text-xs text-muted">
+            <span>In progress</span>
+            <span>{Math.round(inProgress * 100)}%</span>
           </div>
-          {inProgress > 0 && inProgress < 1 && (
-            <div className="mt-3">
-              <div className="flex justify-between text-xs text-muted">
-                <span>In progress</span>
-                <span>{Math.round(inProgress * 100)}%</span>
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
-                <div className="h-full rounded-full bg-plex" style={{ width: `${inProgress * 100}%` }} />
-              </div>
-            </div>
-          )}
-          {names.length > 0 && <div className="mt-3 text-sm text-muted">Watched by {names.join(", ")}</div>}
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full rounded-full" style={{ width: `${inProgress * 100}%`, background: `var(--color-${color})` }} />
+          </div>
         </div>
       )}
-    </section>
+      {names.length > 0 && <div className="mt-3 text-sm text-muted">Watched by {names.join(", ")}</div>}
+    </div>
   );
 }
 

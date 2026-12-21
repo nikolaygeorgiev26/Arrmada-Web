@@ -8,6 +8,7 @@ import { speed, bytes, startOfDay, addDays } from "@/lib/format";
 import * as qb from "@/services/qbittorrent/api";
 import * as nzb from "@/services/nzbget/api";
 import * as plex from "@/services/plex/api";
+import * as jellyfin from "@/services/jellyfin/api";
 import * as radarr from "@/services/radarr/api";
 import * as sonarr from "@/services/sonarr/api";
 import { useMovieReleases, groupByDay } from "@/lib/releases";
@@ -16,6 +17,7 @@ import { DiscoverSection } from "./DiscoverSection";
 import { QBTorrentRow } from "@/services/qbittorrent/QBittorrentView";
 import { NZBGroupRow } from "@/services/nzbget/NZBGetView";
 import { PlexSessionRow } from "@/services/plex/PlexView";
+import { JellyfinSessionRow } from "@/services/jellyfin/JellyfinView";
 
 /** The service-specific parts of the Home tab. Each section only renders when its service is configured. */
 export function DashboardSections() {
@@ -23,7 +25,7 @@ export function DashboardSections() {
   return (
     <>
       {(services.has("qbittorrent") || services.has("nzbget")) && <DownloadsSection />}
-      {services.has("plex") && <NowPlayingSection />}
+      {(services.has("plex") || services.has("jellyfin")) && <NowPlayingSection />}
       {services.has("seerr") && <DiscoverSection />}
       {(services.has("radarr") || services.has("seerr")) && <MovieReleasesSection />}
       {(services.has("radarr") || services.has("sonarr")) && <LibraryStatsSection />}
@@ -138,24 +140,43 @@ function DownloadsSection() {
 
 // ------------------------------------------------------------------ Now playing
 
+/** Streams from Plex and/or Jellyfin, whichever are configured. */
 function NowPlayingSection() {
   const services = useServices();
-  const server = services.first("plex")!;
-  const sessions = useQuery({
-    queryKey: ["plex", server.id, "sessions"],
-    queryFn: () => plex.getSessions(server.id),
+  const plexServer = services.first("plex");
+  const jellyfinServer = services.first("jellyfin");
+  const plexSessions = useQuery({
+    queryKey: ["plex", plexServer?.id, "sessions"],
+    queryFn: () => plex.getSessions(plexServer!.id),
+    enabled: !!plexServer,
     refetchInterval: 8000,
   });
-  const list = sessions.data ?? [];
+  const jellyfinSessions = useQuery({
+    queryKey: ["jellyfin", jellyfinServer?.id, "sessions"],
+    queryFn: () => jellyfin.getSessions(jellyfinServer!.id),
+    enabled: !!jellyfinServer,
+    refetchInterval: 8000,
+  });
+  const plexList = plexServer ? plexSessions.data ?? [] : [];
+  const jellyfinList = jellyfinServer ? jellyfinSessions.data ?? [] : [];
+  const empty = plexList.length === 0 && jellyfinList.length === 0;
+  const loading = (!!plexServer && plexSessions.isLoading) || (!!jellyfinServer && jellyfinSessions.isLoading);
+  // Like Downloads: one server failing doesn't hide the other's streams; the error shows when nothing else does.
+  const error = (!!plexServer && plexSessions.error) || (!!jellyfinServer && jellyfinSessions.error);
   return (
     <Section>
-      <Header icon={<PlayCircle />} title="Now Playing" to="/services/plex/streams" />
+      <Header icon={<PlayCircle />} title="Now Playing" to={plexServer ? "/services/plex/streams" : "/services/jellyfin"} />
       <Card className="px-3 py-1">
-        <Body loading={sessions.isLoading} error={sessions.error} empty={list.length === 0} emptyText="Nothing playing">
+        <Body loading={loading && empty} error={empty ? error : null} empty={empty} emptyText="Nothing playing">
           <div className="-mx-3">
-            {list.map((s, i) => (
-              <div key={s.Session?.id ?? s.ratingKey ?? i} className="px-3">
-                <PlexSessionRow session={s} serviceId={server.id} />
+            {plexList.map((s, i) => (
+              <div key={`plex-${s.Session?.id ?? s.ratingKey ?? i}`} className="px-3">
+                <PlexSessionRow session={s} serviceId={plexServer!.id} />
+              </div>
+            ))}
+            {jellyfinList.map((s) => (
+              <div key={`jellyfin-${s.Id}`} className="px-3">
+                <JellyfinSessionRow session={s} serviceId={jellyfinServer!.id} />
               </div>
             ))}
           </div>

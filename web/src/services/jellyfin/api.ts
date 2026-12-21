@@ -312,3 +312,77 @@ export async function markWatched(serviceId: string, itemId: string): Promise<vo
 export async function markUnwatched(serviceId: string, itemId: string): Promise<void> {
   await asUser(serviceId, (userId) => svc(serviceId, `/UserPlayedItems/${itemId}`, { method: "DELETE", query: { userId }, text: true }));
 }
+
+// ---------------------------------------------------------------- Matching & watch statistics
+
+/** Plex-style external ids ("imdb://tt1", "tmdb://2", "tvdb://3") → Jellyfin ProviderIds pairs ("Imdb", "tt1"). */
+function providerPairs(guids: string[]): Array<[string, string]> {
+  const names: Record<string, string> = { imdb: "Imdb", tmdb: "Tmdb", tvdb: "Tvdb" };
+  return guids.flatMap((g) => {
+    const m = /^(imdb|tmdb|tvdb):\/\/(.+)$/i.exec(g.trim());
+    return m ? [[names[m[1].toLowerCase()], m[2]] as [string, string]] : [];
+  });
+}
+
+function matchesProviders(item: JellyfinItem, pairs: Array<[string, string]>): boolean {
+  const ids = Object.fromEntries(Object.entries(item.ProviderIds ?? {}).map(([k, v]) => [k.toLowerCase(), String(v).toLowerCase()]));
+  return pairs.some(([k, v]) => ids[k.toLowerCase()] === v.toLowerCase());
+}
+
+/**
+ * Finds the library movie/series with any of the given external ids. Jellyfin's /Items has no filter by provider
+ * id, so (like Plex) we search by title and confirm through the item's ProviderIds. When the title differs (a
+ * localized or renamed entry), the year's movies/series are checked the same way. A hit always has a matching id.
+ */
+export async function findByGuids(serviceId: string, guids: string[], title: string, year?: string | number, type: "movie" | "show" = "movie"): Promise<JellyfinItem | undefined> {
+  const pairs = providerPairs(guids);
+  if (pairs.length === 0) return undefined;
+  const base = { Recursive: true, IncludeItemTypes: type === "show" ? "Series" : "Movie", Fields: "ProviderIds", EnableImages: false, EnableUserData: false };
+  if (title) {
+    const byTitle = await items(serviceId, { ...base, searchTerm: title, Limit: 20 });
+    const hit = byTitle.Items.find((i) => matchesProviders(i, pairs));
+    if (hit) return hit;
+  }
+  if (year && /^\d{4}$/.test(String(year))) {
+    const byYear = await items(serviceId, { ...base, Years: String(year), Limit: 500 });
+    return byYear.Items.find((i) => matchesProviders(i, pairs));
+  }
+  return undefined;
+}
+
+export interface JellyfinWatchStats {
+  /** Sum of every user's play count (for a series: over all its episodes). */
+  plays: number;
+  /** Names of users who played it (or any of its episodes) at least once. */
+  viewers: string[];
+  lastPlayed?: string;
+  /** Resume point of the acting user (see userId), 0–1. */
+  inProgress: number;
+}
+
+/**
+ * Plays, viewers and last played from each user's own UserData (PlayCount / Played / LastPlayedDate), the data
+ * Jellyfin keeps without any plugin. These are Jellyfin's per-user counters, not a play history (core Jellyfin has
+ * none); an item marked played counts as at least one play. One request per enabled user.
+ */
+export async function getWatchStats(serviceId: string, item: JellyfinItem): Promise<JellyfinWatchStats> {
+  const users = (await getUsers(serviceId)).filter((u) => !u.Policy?.IsDisabled);
+  const acting = (await actingUser(serviceId)).Id;
+  const perUser = await Promise.all(
+    users.map(async (u) => {
+      const scope = item.Type === "Series" ? { ParentId: item.Id, Recursive: true, IncludeItemTypes: "Episode" } : { Ids: item.Id };
+      const res = await svc<JellyfinItemsResult>(serviceId, "/Items", { query: { userId: u.Id, ...scope, EnableUserData: true, EnableImages: false } });
+      const rows = res?.Items ?? [];
+      const plays = rows.reduce((n, r) => n + Math.max(r.UserData?.PlayCount ?? 0, r.UserData?.Played ? 1 : 0), 0);
+      const last = rows.map((r) => r.UserData?.LastPlayedDate).filter((d): d is string => !!d).sort().pop();
+      const inProgress = u.Id === acting && item.Type !== "Series" && rows[0] ? progressFraction(rows[0]) : 0;
+      return { name: u.Name, plays, last, inProgress };
+    }),
+  );
+  return {
+    plays: perUser.reduce((n, u) => n + u.plays, 0),
+    viewers: perUser.filter((u) => u.plays > 0).map((u) => u.name),
+    lastPlayed: perUser.map((u) => u.last).filter((d): d is string => !!d).sort().pop(),
+    inProgress: perUser.reduce((n, u) => Math.max(n, u.inProgress), 0),
+  };
+}
