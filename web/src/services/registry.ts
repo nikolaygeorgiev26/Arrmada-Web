@@ -7,6 +7,7 @@ import { health as bazarrHealth } from "./bazarr/api";
 import { health as plexHealth } from "./plex/api";
 import { health as prowlarrHealth } from "./prowlarr/api";
 import { health as nzbgetHealth } from "./nzbget/api";
+import { health as jellyfinHealth } from "./jellyfin/api";
 
 const CHECKERS: Record<ServiceKind, (serviceId: string) => Promise<ServiceHealth>> = {
   sonarr: sonarrHealth,
@@ -17,6 +18,7 @@ const CHECKERS: Record<ServiceKind, (serviceId: string) => Promise<ServiceHealth
   plex: plexHealth,
   prowlarr: prowlarrHealth,
   nzbget: nzbgetHealth,
+  jellyfin: jellyfinHealth,
 };
 
 export function checkHealth(service: Service): Promise<ServiceHealth> {

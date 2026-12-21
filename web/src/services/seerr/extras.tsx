@@ -42,7 +42,7 @@ export function useSeerrDetails(input: { mediaType: SeerrMediaType; tmdbId?: num
 
 /**
  * "Where to watch": streaming/rent/buy providers (from Seerr's TMDB details `d`) for the viewer's region, plus a
- * Plex entry when the title is in the user's library. Self-contained so every detail page — Seerr, Radarr, Sonarr —
+ * Plex / Jellyfin entry when the title is in the user's library. Self-contained so every detail page — Seerr, Radarr, Sonarr —
  * can drop it in with the Seerr details it already has.
  */
 export function WhereToWatch({
@@ -66,7 +66,7 @@ export function WhereToWatch({
   const toProvider = (p: SeerrWatchProvider) => ({ name: p.name, logo: api.providerLogo(p.logoPath) });
   const stream = (providers?.flatrate ?? []).map(toProvider);
   const rentBuy = Array.from(new Map([...(providers?.rent ?? []), ...(providers?.buy ?? [])].map((p) => [p.id, p])).values()).map(toProvider);
-  return <WatchProvidersSection region={providers?.iso_3166_1} stream={stream} rentBuy={rentBuy} link={providers?.link} plex={{ guids, title, year, type }} />;
+  return <WatchProvidersSection region={providers?.iso_3166_1} stream={stream} rentBuy={rentBuy} link={providers?.link} library={{ guids, title, year, type }} />;
 }
 
 export function peopleOf(d?: SeerrMediaDetails): Person[] {
