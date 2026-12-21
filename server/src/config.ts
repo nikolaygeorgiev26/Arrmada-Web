@@ -11,6 +11,7 @@ export const SERVICE_KINDS = [
   "plex",
   "prowlarr",
   "nzbget",
+  "jellyfin",
 ] as const;
 export type ServiceKind = (typeof SERVICE_KINDS)[number];
 

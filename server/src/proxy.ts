@@ -51,6 +51,16 @@ function authHeaders(svc: ServiceConfig): Record<string, string> {
         "X-Plex-Version": "1.0",
         Accept: "application/json",
       };
+    case "jellyfin": {
+      // Current Jellyfin reads the key from the MediaBrowser Authorization scheme; X-Emby-Token is the legacy
+      // header that older servers still accept. Both carry the same key.
+      if (!svc.apiKey) return {};
+      const token = svc.apiKey.replace(/["\\]/g, "");
+      return {
+        Authorization: `MediaBrowser Token="${token}", Client="Arrmada", Device="Web", DeviceId="arrmada-web", Version="1.0"`,
+        "X-Emby-Token": token,
+      };
+    }
     case "nzbget":
       return svc.username || svc.password
         ? { Authorization: "Basic " + Buffer.from(`${svc.username ?? ""}:${svc.password ?? ""}`).toString("base64") }
