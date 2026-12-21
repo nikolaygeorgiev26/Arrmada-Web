@@ -1,4 +1,5 @@
-import { svc, svcUrl, type Query } from "@/lib/api";
+import { ApiError, svc, svcUrl, type Query } from "@/lib/api";
+import { onServiceChanged } from "@/lib/services";
 import type { ServiceHealth } from "@/lib/kinds";
 import type { JellyfinItem, JellyfinItemsResult, JellyfinSession, JellyfinSort, JellyfinSystemInfo, JellyfinUser } from "./types";
 
@@ -10,35 +11,55 @@ const LIST_FIELDS = "PrimaryImageAspectRatio,ChildCount,RecursiveItemCount";
 // ---------------------------------------------------------------- User context
 
 /**
- * A server API key (Dashboard → API Keys) is not tied to a user, but libraries, "continue watching", played
- * state and single-item lookups are all per user in Jellyfin. We act as the first enabled administrator from
- * GET /Users (the API key may list users), falling back to the first enabled user. That is the same account the
- * person who created the key normally uses, so watched/resume state matches what they see in Jellyfin. Cached
- * per service for the page's lifetime; a failed lookup is not cached so it retries.
+ * A server API key (Dashboard → API Keys) has no owner, but libraries, "continue watching", played state and
+ * single-item lookups are all per user in Jellyfin. We act as the first enabled administrator from GET /Users,
+ * falling back to the first enabled user; the Jellyfin view shows which one ("Viewing as …").
+ *
+ * The pick is cached per service. It is dropped when the service is saved or deleted in Settings (the URL or key
+ * may now point elsewhere), and when a per-user call answers 401/404 (the user was deleted), after which the call
+ * is retried once with a fresh pick. A failed lookup is not cached.
  */
-const userIds = new Map<string, Promise<string>>();
+const actingUsers = new Map<string, Promise<JellyfinUser>>();
+onServiceChanged((id) => actingUsers.delete(id));
 
 export function getUsers(serviceId: string): Promise<JellyfinUser[]> {
   return svc<JellyfinUser[]>(serviceId, "/Users");
 }
 
-export function userId(serviceId: string): Promise<string> {
-  let p = userIds.get(serviceId);
+/** The user Arrmada acts as, from a /Users list: first enabled admin, else first enabled user. */
+export function pickActingUser(users: JellyfinUser[]): JellyfinUser | undefined {
+  const enabled = users.filter((u) => !u.Policy?.IsDisabled);
+  return enabled.find((u) => u.Policy?.IsAdministrator) ?? enabled[0];
+}
+
+export function actingUser(serviceId: string): Promise<JellyfinUser> {
+  let p = actingUsers.get(serviceId);
   if (!p) {
     p = getUsers(serviceId).then((users) => {
-      const enabled = users.filter((u) => !u.Policy?.IsDisabled);
-      const pick = enabled.find((u) => u.Policy?.IsAdministrator) ?? enabled[0];
+      const pick = pickActingUser(users);
       if (!pick) throw new Error("No enabled Jellyfin user found.");
-      return pick.Id;
+      return pick;
     });
-    p.catch(() => userIds.delete(serviceId));
-    userIds.set(serviceId, p);
+    p.catch(() => actingUsers.delete(serviceId));
+    actingUsers.set(serviceId, p);
   }
   return p;
 }
 
+/** Runs a per-user call as the acting user; on 401/404 re-picks the user and retries once. */
+async function asUser<T>(serviceId: string, call: (userId: string) => Promise<T>): Promise<T> {
+  const first = await actingUser(serviceId);
+  try {
+    return await call(first.Id);
+  } catch (err) {
+    if (!(err instanceof ApiError) || (err.status !== 401 && err.status !== 404)) throw err;
+    actingUsers.delete(serviceId);
+    return call((await actingUser(serviceId)).Id);
+  }
+}
+
 async function items(serviceId: string, query: Query): Promise<JellyfinItemsResult> {
-  const res = await svc<JellyfinItemsResult>(serviceId, "/Items", { query: { userId: await userId(serviceId), ...query } });
+  const res = await asUser(serviceId, (userId) => svc<JellyfinItemsResult>(serviceId, "/Items", { query: { userId, ...query } }));
   return { Items: res?.Items ?? [], TotalRecordCount: res?.TotalRecordCount ?? res?.Items?.length ?? 0, StartIndex: res?.StartIndex };
 }
 
@@ -148,8 +169,27 @@ export function getSystemInfo(serviceId: string): Promise<JellyfinSystemInfo> {
   return svc<JellyfinSystemInfo>(serviceId, "/System/Info");
 }
 
+/** The per-user routes used here (/UserViews, /UserItems/Resume, /UserPlayedItems, /Items/{id}?userId=) arrived in 10.9. */
+const MIN_VERSION: [number, number] = [10, 9];
+
+export function isSupportedVersion(version?: string): boolean {
+  const m = /^(\d+)\.(\d+)/.exec(version ?? "");
+  if (!m) return true; // unknown format: don't block, the calls will tell
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return major > MIN_VERSION[0] || (major === MIN_VERSION[0] && minor >= MIN_VERSION[1]);
+}
+
 export async function health(serviceId: string): Promise<ServiceHealth> {
   const info = await getSystemInfo(serviceId);
+  if (!isSupportedVersion(info.Version)) {
+    const needed = `Jellyfin ${MIN_VERSION.join(".")} or newer`;
+    return {
+      version: info.Version,
+      summary: `Needs ${needed}`,
+      healthy: false,
+      issues: [{ level: "error", message: `Arrmada needs ${needed}; this server runs ${info.Version}. Update Jellyfin to use it here.` }],
+    };
+  }
   let summary: string | undefined;
   try {
     const [sessions, libs] = await Promise.all([getSessions(serviceId), getLibraries(serviceId)]);
@@ -179,7 +219,7 @@ const HIDDEN_VIEWS = new Set(["playlists", "livetv", "books", "photos", "trailer
 
 /** The user's top-level libraries (Movies, Shows, …), without playlists, live TV, books and photos. */
 export async function getLibraries(serviceId: string): Promise<JellyfinItem[]> {
-  const res = await svc<JellyfinItemsResult>(serviceId, "/UserViews", { query: { userId: await userId(serviceId) } });
+  const res = await asUser(serviceId, (userId) => svc<JellyfinItemsResult>(serviceId, "/UserViews", { query: { userId } }));
   return (res?.Items ?? []).filter((v) => !v.CollectionType || !HIDDEN_VIEWS.has(v.CollectionType));
 }
 
@@ -227,28 +267,28 @@ export async function search(serviceId: string, term: string, limit = 30): Promi
 }
 
 export async function getLatest(serviceId: string, limit = 30): Promise<JellyfinItem[]> {
-  const res = await svc<JellyfinItem[]>(serviceId, "/Items/Latest", { query: { userId: await userId(serviceId), Limit: limit, Fields: LIST_FIELDS } });
+  const res = await asUser(serviceId, (userId) => svc<JellyfinItem[]>(serviceId, "/Items/Latest", { query: { userId, Limit: limit, Fields: LIST_FIELDS } }));
   return res ?? [];
 }
 
 export async function getResume(serviceId: string, limit = 20): Promise<JellyfinItem[]> {
-  const res = await svc<JellyfinItemsResult>(serviceId, "/UserItems/Resume", { query: { userId: await userId(serviceId), Limit: limit, Fields: LIST_FIELDS, MediaTypes: "Video" } });
+  const res = await asUser(serviceId, (userId) => svc<JellyfinItemsResult>(serviceId, "/UserItems/Resume", { query: { userId, Limit: limit, Fields: LIST_FIELDS, MediaTypes: "Video" } }));
   return res?.Items ?? [];
 }
 
 export async function getItem(serviceId: string, itemId: string): Promise<JellyfinItem> {
-  return svc<JellyfinItem>(serviceId, `/Items/${itemId}`, { query: { userId: await userId(serviceId) } });
+  return asUser(serviceId, (userId) => svc<JellyfinItem>(serviceId, `/Items/${itemId}`, { query: { userId } }));
 }
 
 /** Seasons of a series, or episodes of a season. */
 export async function getChildren(serviceId: string, item: JellyfinItem): Promise<JellyfinItem[]> {
-  const uid = await userId(serviceId);
   if (item.Type === "Series") {
-    const res = await svc<JellyfinItemsResult>(serviceId, `/Shows/${item.Id}/Seasons`, { query: { userId: uid, Fields: LIST_FIELDS } });
+    const res = await asUser(serviceId, (userId) => svc<JellyfinItemsResult>(serviceId, `/Shows/${item.Id}/Seasons`, { query: { userId, Fields: LIST_FIELDS } }));
     return res?.Items ?? [];
   }
   if (item.Type === "Season" && item.SeriesId) {
-    const res = await svc<JellyfinItemsResult>(serviceId, `/Shows/${item.SeriesId}/Episodes`, { query: { userId: uid, seasonId: item.Id, Fields: `${LIST_FIELDS},Overview` } });
+    const seriesId = item.SeriesId;
+    const res = await asUser(serviceId, (userId) => svc<JellyfinItemsResult>(serviceId, `/Shows/${seriesId}/Episodes`, { query: { userId, seasonId: item.Id, Fields: `${LIST_FIELDS},Overview` } }));
     return res?.Items ?? [];
   }
   return (await items(serviceId, { ParentId: item.Id, SortBy: "SortName", Fields: LIST_FIELDS })).Items;
@@ -266,9 +306,9 @@ export async function refreshMetadata(serviceId: string, itemId: string): Promis
 }
 
 export async function markWatched(serviceId: string, itemId: string): Promise<void> {
-  await svc(serviceId, `/UserPlayedItems/${itemId}`, { method: "POST", query: { userId: await userId(serviceId) }, text: true });
+  await asUser(serviceId, (userId) => svc(serviceId, `/UserPlayedItems/${itemId}`, { method: "POST", query: { userId }, text: true }));
 }
 
 export async function markUnwatched(serviceId: string, itemId: string): Promise<void> {
-  await svc(serviceId, `/UserPlayedItems/${itemId}`, { method: "DELETE", query: { userId: await userId(serviceId) }, text: true });
+  await asUser(serviceId, (userId) => svc(serviceId, `/UserPlayedItems/${itemId}`, { method: "DELETE", query: { userId }, text: true }));
 }

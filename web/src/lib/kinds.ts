@@ -137,7 +137,7 @@ export const KINDS: Record<ServiceKind, KindMeta> = {
     port: 8096,
     auth: "apiKey",
     apiKeyLabel: "API key",
-    hint: "Jellyfin Dashboard → API Keys → + (create a key named Arrmada)",
+    hint: "Jellyfin Dashboard → API Keys → + (create a key named Arrmada). Needs Jellyfin 10.9 or newer.",
   },
 };
 

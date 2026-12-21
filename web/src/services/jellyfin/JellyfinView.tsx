@@ -25,6 +25,8 @@ type Tab = "now" | "libraries" | "recent";
 function JellyfinHome({ service, basePath }: { service: Service; basePath: string }) {
   const [tab, setTab] = useState<Tab>("now");
   const navigate = useNavigate();
+  // Which Jellyfin user libraries, resume and watched state belong to (see actingUser in api.ts).
+  const user = useQuery({ queryKey: ["jellyfin", service.id, "actingUser"], queryFn: () => api.actingUser(service.id), staleTime: 5 * 60_000 });
   return (
     <Page
       title={
@@ -35,6 +37,7 @@ function JellyfinHome({ service, basePath }: { service: Service; basePath: strin
           <h1 className="text-2xl font-bold tracking-tight truncate">{service.name}</h1>
         </div>
       }
+      subtitle={user.data ? <span className="pl-11">Viewing as {user.data.Name}</span> : undefined}
     >
       <Chips
         value={tab}
@@ -77,15 +80,19 @@ function NowPlaying({ service, basePath }: { service: Service; basePath: string 
 function SessionRowWithMenu({ session, serviceId, onOpen }: { session: JellyfinSession; serviceId: string; onOpen: () => void }) {
   const [menu, setMenu] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  // Stop is the only action, and Jellyfin can only forward it to clients that accept remote control.
+  const canStop = session.SupportsRemoteControl !== false;
   return (
     <>
       <div className="flex items-center">
         <div className="min-w-0 flex-1">
           <JellyfinSessionRow session={session} serviceId={serviceId} onClick={onOpen} />
         </div>
-        <button type="button" aria-label="Actions" onClick={() => setMenu(true)} className="shrink-0 px-3 py-4 text-muted press">
-          <MoreHorizontal className="size-5" />
-        </button>
+        {canStop && (
+          <button type="button" aria-label="Actions" onClick={() => setMenu(true)} className="shrink-0 px-3 py-4 text-muted press">
+            <MoreHorizontal className="size-5" />
+          </button>
+        )}
       </div>
       <ActionSheet
         open={menu}
@@ -98,8 +105,8 @@ function SessionRowWithMenu({ session, serviceId, onOpen }: { session: JellyfinS
   );
 }
 
-/** "Stop playback?" dialog; Jellyfin forwards the stop to the client, so it only works on clients that accept remote control. */
-export function StopConfirm({ session, serviceId, open, onClose }: { session: JellyfinSession; serviceId: string; open: boolean; onClose: () => void }) {
+/** "Stop playback?" dialog. Jellyfin forwards the stop to the client. */
+function StopConfirm({ session, serviceId, open, onClose }: { session: JellyfinSession; serviceId: string; open: boolean; onClose: () => void }) {
   const run = useAction();
   const qc = useQueryClient();
   return (
@@ -107,7 +114,7 @@ export function StopConfirm({ session, serviceId, open, onClose }: { session: Je
       open={open}
       onClose={onClose}
       title="Stop playback?"
-      description={`Playback on ${session.DeviceName ?? session.Client ?? "this device"} will stop${session.UserName ? ` for ${session.UserName}` : ""}. Only works on clients that accept remote control.`}
+      description={`Playback on ${session.DeviceName ?? session.Client ?? "this device"} will stop${session.UserName ? ` for ${session.UserName}` : ""}.`}
       confirmLabel="Stop"
       danger
       onConfirm={async () => {
@@ -196,6 +203,8 @@ function Recent({ service, basePath }: { service: Service; basePath: string }) {
   const resume = useQuery({ queryKey: ["jellyfin", service.id, "resume"], queryFn: () => api.getResume(service.id) });
   const latest = useQuery({ queryKey: ["jellyfin", service.id, "latest"], queryFn: () => api.getLatest(service.id, 30) });
   const open = (item: JellyfinItem) => navigate(`${basePath}/item/${item.Id}`);
+  const resumeItems = resume.data ?? [];
+  const latestItems = latest.data ?? [];
   return (
     <div className="mt-3 flex flex-col gap-5">
       <section>
@@ -204,11 +213,11 @@ function Recent({ service, basePath }: { service: Service; basePath: string }) {
           <Loading />
         ) : resume.isError ? (
           <ErrorBox error={resume.error} compact />
-        ) : (resume.data ?? []).length === 0 ? (
+        ) : resumeItems.length === 0 ? (
           <div className="text-sm text-muted">Nothing in progress.</div>
         ) : (
           <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-4 px-4">
-            {(resume.data ?? []).map((item) => (
+            {resumeItems.map((item) => (
               <JellyfinPosterCell key={item.Id} item={item} serviceId={service.id} onClick={() => open(item)} className="w-28 shrink-0" />
             ))}
           </div>
@@ -220,11 +229,11 @@ function Recent({ service, basePath }: { service: Service; basePath: string }) {
           <Loading />
         ) : latest.isError ? (
           <ErrorBox error={latest.error} compact />
-        ) : (latest.data ?? []).length === 0 ? (
+        ) : latestItems.length === 0 ? (
           <div className="text-sm text-muted">Nothing added yet.</div>
         ) : (
           <div className="grid grid-cols-3 gap-3">
-            {(latest.data ?? []).map((item) => (
+            {latestItems.map((item) => (
               <JellyfinPosterCell key={item.Id} item={item} serviceId={service.id} onClick={() => open(item)} />
             ))}
           </div>
